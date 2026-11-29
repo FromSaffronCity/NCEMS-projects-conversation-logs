@@ -1,5 +1,5 @@
 # Phasing the human brain donors: progress report
-*2026-11-13, updated 2026-11-23 (see "Update 2026-11-23" below) · data: Tian et al. 2023 snM3C-seq + donor WGS · code and logs: Anvil `x-aahmed7/human-brain-phasing/`*
+*2026-11-13, updated 2026-11-29 (see "Update 2026-11-23" below; download status 11-29) · data: Tian et al. 2023 snM3C-seq + donor WGS · code and logs: Anvil `x-aahmed7/human-brain-phasing/`*
 
 ## In short
 - **Goal:** phase each donor's WGS het SNPs, then label every snM3C-seq contact end with the chromosome copy it came from
@@ -36,9 +36,10 @@
   The donors' WGS reads are no longer at the Salk FTP location; we are asking the authors.
 - **NA12878 contact-label test** (details in the NA12878 report, 4.5): with HapCUT2 on WGS reads, 96.7% (Dip-C 17 cells)
   and 99.5% (LiMCA 220 cells) of labelled contact ends get the correct parent.
-- **All snM3C cells (PI and Joe's request): downloading.** 128,906 cells in total; as of 11-23, 4–5 of ~44 batches of
-  1,000 cells per donor are done. NeMO drops 25–30% of transfers; since 11-23 interrupted transfers resume (tested to give
-  byte-identical files) and failed cells are retried until processed. Estimated several more weeks.
+- **All snM3C cells (PI and Joe's request): downloading.** 128,906 cells in total. As of 11-29: donor 1 26/45 batches of
+  1,000 cells (25.0 k new cells processed), donor 2 25/44 (24.1 k), donor 4 24/41 (23.1 k). Since 11-23 interrupted
+  transfers resume (tested to give byte-identical files): 3–4 batches per donor per day, 2–4% of downloads fail (retried
+  until processed). About one more week.
 - **Joe's read-pooling idea** was tested on NA12878 Dip-C instead of brain data: pooling reads from all cells phases much
   better than using fewer whole cells (contact-end accuracy 94.9% vs 81.2% with equal data).
 

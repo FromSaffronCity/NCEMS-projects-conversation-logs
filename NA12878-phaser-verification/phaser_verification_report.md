@@ -235,6 +235,42 @@ labelled by both, that get the same parent (the pipeline's haplotypes are matche
 | 100 | 0.77% | 0.25% | 23.6 Mb | 83% |
 | 220 | 0.44% | 0.24% | 25.6 Mb | 89% |
 
+**Which contact ends get a label at all (truth vs current pipeline; identical contacts in both files;
+`results/contact_files/label_overlap.tsv`, `scripts/python/label_overlap.py`):**
+
+| Contact ends | Dip-C 17 (58,515,380 ends) | LiMCA 220 (697,721,728 ends) |
+|---|---|---|
+| labelled by truth | 4,853,180 (8.29%) | 39,764,226 (5.70%) |
+| labelled by pipeline | 4,548,155 (7.77%) | 37,315,768 (5.35%) |
+| labelled by both (overlap) | 4,547,723 (7.77%) | 37,313,663 (5.35%) |
+| truth only | 305,457 (0.52%) | 2,450,563 (0.35%) |
+| pipeline only | 432 (0.0007%) | 2,105 (0.0003%) |
+| neither | 53,661,768 (91.71%) | 657,955,397 (94.30%) |
+| of the overlap: different label | 156,743 of 4,547,723 (3.45%) | 207,852 of 37,313,663 (0.56%) |
+
+- Almost every end the pipeline labels is also labelled by the truth. The truth labels ~6% more ends, at SNPs the
+  pipeline leaves unphased (pruned, or not phased by SHAPEIT5).
+
+**Contacts with both ends labelled: how many mismatch**
+
+| | Dip-C 17 | LiMCA 220 |
+|---|---|---|
+| truth: contacts with both ends labelled | 235,500 | 1,593,772 |
+| truth: the two ends carry different labels, all contacts | 23,524 (9.99%) | 107,527 (6.75%) |
+| truth: same-chromosome contacts with both ends labelled | 193,456 | 1,402,411 |
+| truth: of those, the two ends differ | 2,437 (1.26%) | 11,847 (0.84%) |
+| pipeline: contacts with both ends labelled | 216,952 | 1,484,883 |
+| pipeline: the two ends carry different labels, all contacts | 23,034 (10.62%) | 99,807 (6.72%) |
+| pipeline: same-chromosome contacts with both ends labelled | 179,635 | 1,315,769 |
+| pipeline: of those, the two ends differ | 4,301 (2.39%) | 15,176 (1.15%) |
+| both ends labelled in both files | 216,904 | 1,484,697 |
+| of those, pipeline label differs from truth at ≥ 1 end | 8,133 (3.75%) | 10,110 (0.68%) |
+
+- Contacts between different chromosomes often join different parental copies, so "the two ends differ" is high when they
+  are included; the same-chromosome rows are the meaningful ones. Even with the truth, 0.8–1.3% of same-chromosome
+  contacts join the two copies (real contacts or read errors).
+- Pipeline labels are matched to the truth per chromosome before comparing (haplotype order is arbitrary).
+
 **Contact phasing vs cells given to RefLinker** (LiMCA; figure 4; `results/contact_test/limca_cells_summary.tsv`). The
 current pipeline built from N cells labels the contacts of all 220 cells (pruning < 0 / < 2):
 
