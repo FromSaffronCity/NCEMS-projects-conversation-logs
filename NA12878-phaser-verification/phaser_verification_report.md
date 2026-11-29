@@ -235,6 +235,19 @@ labelled by both, that get the same parent (the pipeline's haplotypes are matche
 | 100 | 0.77% | 0.25% | 23.6 Mb | 83% |
 | 220 | 0.44% | 0.24% | 25.6 Mb | 89% |
 
+**Contact phasing vs cells given to RefLinker** (LiMCA; figure 4; `results/contact_test/limca_cells_summary.tsv`). The
+current pipeline built from N cells labels the contacts of all 220 cells (pruning < 0 / < 2):
+
+| Cells | ends correct | contacts with both ends correct | ends labelled | same label > 10 Mb (truth 95.8%) |
+|---|---|---|---|---|
+| 17 | 80.5 / 80.7% | 76.5 / 77.3% | 6.1 / 4.4% | 71.8 / 73.1% |
+| 50 | 97.6 / 97.9% | 97.2 / 97.6% | 6.2 / 4.8% | 92.9 / 93.6% |
+| 100 | 99.0 / 99.2% | 98.9 / 99.1% | 6.2 / 5.2% | 94.9 / 95.5% |
+| 220 | 99.5 / 99.5% | 99.4 / 99.4% | 6.2 / 5.7% | 95.7 / 96.2% |
+
+- Contact phasing improves steeply up to 50 cells and levels off by 100–220. The stricter cut-off gains < 0.4 points of
+  accuracy but labels fewer ends (it leaves more SNPs unphased), especially with few cells.
+
 **NA12878 contact files** (same h5 layout as the brain contact files; hickit recipe on our alignments, hg19):
 
 | File | Cells | Contacts | Ends phased |
