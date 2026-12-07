@@ -1,5 +1,11 @@
 # Phaser pipeline guide: phasing a brain donor's het SNPs with WGS + snM3C-seq
-*Version 2026-11-10. Pipeline as used for the human brain donors (H1930001, H1930002, H1930004).*
+*Version 2026-11-10, with a change note 2026-12-07. Pipeline as used for the human brain donors (H1930001, H1930002, H1930004).*
+
+> **Change (2026-12-07): HapCUT2 should run on the donor's WGS reads, not on the snM3C (Hi-C) reads.** On NA12878, where
+> the true phase is known, Hi-C-mode HapCUT2 added wrong-haplotype blocks: LiMCA 220 cells, wrong-haplotype SNPs
+> 0.6% → 4.2%, contact ends with the correct parent 99.5% → 95.9%. With HapCUT2 on WGS reads instead, 96.7% (Dip-C 17)
+> and 99.5% (LiMCA 220) of labelled contact ends get the correct parent (NA12878 report, section 4.5). Step 3b below
+> describes the Hi-C mode used for the brain runs so far; the next brain runs will use WGS reads once they are available.
 
 **Goal.** For one donor, decide for every heterozygous (het) SNP which letter sits on chromosome copy A and which on
 copy B ("phasing"), consistently along each whole chromosome. The phased SNPs are then used to label Hi-C contacts
@@ -107,6 +113,8 @@ linker pop -v seed_chrN.vcf.gz -g output/graph_variant_ID_hic_chrN.dat -c chrN -
   on the linked SNPs, called the **scaffold**. Donor 1 with 2,370 cells: 97.6% of SNPs.
 
 ## Step 3b. HapCUT2: read-based phasing (in parallel with 3a)
+*(Brain runs to date. To be replaced by HapCUT2 on the donor's WGS reads, without `--hic 1`; see the change note at the top.)*
+
 **What it does:** phases SNPs directly from reads that cover several SNPs. Blocks are short, but the phase inside them
 is reliable.
 
