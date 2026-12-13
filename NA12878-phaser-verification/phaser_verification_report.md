@@ -1,5 +1,5 @@
 # Phaser verification on NA12878: SHAPEIT5 → RefLinker with single-cell Hi-C
-*Status report, updated 2026-11-23 (added 4.5: contact-label accuracy vs truth, HapCUT2 input, read pooling, an alternative
+*Status report, updated 2026-12-13 (added 4.6: bisulfite-masking test, and homozygous sites in RefLinker's input). 2026-11-23 added 4.5: contact-label accuracy vs truth, HapCUT2 input, read pooling, an alternative
 pipeline, and NA12878 contact files). Earlier: 4.3 nearest-anchor SNPs, 4.4 confidence scores (2026-10-23).*
 
 **In short.** We phase NA12878's het SNPs the way we plan to phase the brain donors, and score the result against her pedigree-phased truth.
@@ -40,6 +40,12 @@ Proposed pipeline: **SHAPEIT5 → RefLinker (default) → hybrid → HapCUT2**.
     half of the reads of all 17 Dip-C cells gives 94.9% end accuracy; 8 whole cells give 81.2%.
 12. **An alternative order (HapCUT2 → SHAPEIT4 → RefLinker) is not better overall** (4.5): equal on LiMCA 220, worse on
     Dip-C 17. We keep the current pipeline.
+13. **Bisulfite masking (needed for brain reads) costs little** (4.6). It hides 17% of SNP letters. Final Hamming error
+    rises by 0.03–0.25 points from 50 cells up (4.1 points at 17 LiMCA cells), and switch error by ≤ 0.015 points.
+    About 16% fewer contact ends get a label, at the same accuracy (LiMCA 220: 99.62% vs 99.59%).
+14. **RefLinker should get only het sites** (4.6). Homozygous sites in its seed VCF add uninformative read links and
+    roughly double its errors. With a het-only seed, the RefLinker-stage switch error falls from 1.17% to 0.55%
+    (Dip-C 17, chr21+22). Earlier sections used the old input, so they understate the pipeline.
 
 ## 2. How the results are scored
 All metrics compare a phasing with the truth, allowing one global swap of the two haplotypes. Only het SNPs present in both the phasing and the truth are scored. Each chromosome counts as one block.
@@ -329,6 +335,177 @@ Agreement on contact ends labelled in both files (same cell, same contact):
 - In the pipeline-phased files, labels 0/1 are the pipeline's haplotypes 1/2. Which haplotype comes first is arbitrary
   per chromosome, as in the brain files, so 0 does not necessarily mean paternal. chr1–22 only.
 
+### 4.6 Bisulfite-masking test (2026-12-13)
+*Figures: `figures/bsmask_2026-12-13/` (README there).*
+
+**Question.** Brain snM3C-seq reads are bisulfite-treated: unmethylated C reads as T, and on the copied strand G reads as A.
+So in brain reads some SNP letters cannot be trusted and are ignored. How much does that cost? We applied the same rule to
+NA12878 Hi-C reads, where the truth is known.
+
+**Rule (same as brain processing).**
+- A read piece's strand = (aligned forward) XOR (read 2); unpaired pieces count as read 1.
+- On forward-strand pieces, a T at a C/T het SNP is ignored.
+- On reverse-strand pieces, an A at a G/A het SNP is ignored (letters as on the forward strand).
+- C at C/T, G at G/A and all other SNP types stay usable.
+- SNPs are never removed; only letters in reads. A piece without a usable SNP letter is dropped.
+
+On the 245 NA12878 runs, this hid 99,649,767 of 587,868,461 SNP letters (17.0%; 24.8% of letters at C/T and G/A SNPs).
+
+**Setup.**
+- Only RefLinker's Hi-C reads are masked; SHAPEIT5 and HapCUT2 (bulk WGS) are unchanged.
+- Datasets: Dip-C 17 cells and LiMCA 17 / 50 / 100 / 220 cells (the same nested subsets as before).
+- Pruning at switch energy < 0 (planned for brain) and < 2.
+
+**Variants.** All variants use the same reads, keeping only records with at least one SNP letter.
+- **No masking:** nothing hidden.
+- **Brain masking:** the rule above.
+- **Opposite-strand masking (control):** the same amount hidden, but on the other strand.
+- **Masked labelling only:** unmasked phasing, but contacts are labelled from masked reads.
+
+**Results.**
+- **Masking costs little on SNP phasing.** Final Hamming error rises by 0.03–0.25 points from 50 cells up, and by
+  4.1 points at LiMCA 17 cells (7.78% → 11.89%). Switch error rises by ≤ 0.015 points. SNPs phased fall by ≤ 0.8 points at pruning < 0 and by ≤ 2.1 points at < 2 (fewer SNPs pass the energy cut).
+- **The opposite-strand control loses about as much**, so the loss comes from having fewer letters, not from biased masking.
+  We also checked for DNA damage (C→T on one strand), which would mimic masked letters, and found no strand bias.
+  For example, the T share at C/T SNPs was 49.5% on forward vs 49.2% on reverse pieces (LiMCA cell, chr1).
+- **Contacts: about 16% fewer ends get a label, at the same accuracy.** For example, at LiMCA 220, pruning < 0,
+  67,836,712 ends are labelled without masking and 57,147,167 with brain masking, at 99.62% vs 99.59% correct.
+  Contacts with both ends labelled fall by ~28%, because both ends must survive.
+
+
+**Final phasing, pruning < 0 (brain)** (chr1-22; vs pedigree truth)
+
+| Dataset | Variant | Het SNPs phased (of 2,083,940 truth het SNPs) | Switch error | Hamming error | N50 (Mb) | Longest error-free (Mb) |
+|---|---|---|---|---|---|---|
+| Dip-C 17 | no masking | 1,987,122 (95.35%) | 0.356% | 1.37% | 1.49 | 18.4 |
+| Dip-C 17 | brain masking | 1,985,740 (95.29%) | 0.362% | 1.62% | 1.43 | 18.4 |
+| Dip-C 17 | opposite-strand masking | 1,985,859 (95.29%) | 0.366% | 1.69% | 1.42 | 18.4 |
+| LiMCA 17 | no masking | 1,945,925 (93.38%) | 0.372% | 7.78% | 1.38 | 21.4 |
+| LiMCA 17 | brain masking | 1,929,112 (92.57%) | 0.374% | 11.89% | 1.31 | 18.4 |
+| LiMCA 17 | opposite-strand masking | 1,929,187 (92.57%) | 0.379% | 9.18% | 1.31 | 18.4 |
+| LiMCA 50 | no masking | 1,988,214 (95.41%) | 0.338% | 0.99% | 1.63 | 21.4 |
+| LiMCA 50 | brain masking | 1,986,925 (95.34%) | 0.346% | 1.19% | 1.58 | 21.4 |
+| LiMCA 50 | opposite-strand masking | 1,986,998 (95.35%) | 0.343% | 1.23% | 1.56 | 21.4 |
+| LiMCA 100 | no masking | 1,990,716 (95.53%) | 0.309% | 0.54% | 1.74 | 18.4 |
+| LiMCA 100 | brain masking | 1,990,245 (95.50%) | 0.320% | 0.65% | 1.68 | 18.4 |
+| LiMCA 100 | opposite-strand masking | 1,990,178 (95.50%) | 0.322% | 0.64% | 1.70 | 21.4 |
+| LiMCA 220 | no masking | 1,992,605 (95.62%) | 0.272% | 0.42% | 2.06 | 18.4 |
+| LiMCA 220 | brain masking | 1,992,194 (95.60%) | 0.282% | 0.45% | 2.04 | 18.4 |
+| LiMCA 220 | opposite-strand masking | 1,992,095 (95.59%) | 0.286% | 0.46% | 1.94 | 21.4 |
+
+**Final phasing, pruning < 2** (chr1-22; vs pedigree truth)
+
+| Dataset | Variant | Het SNPs phased (of 2,083,940 truth het SNPs) | Switch error | Hamming error | N50 (Mb) | Longest error-free (Mb) |
+|---|---|---|---|---|---|---|
+| Dip-C 17 | no masking | 1,503,518 (72.15%) | 0.257% | 1.20% | 2.89 | 23.6 |
+| Dip-C 17 | brain masking | 1,487,856 (71.40%) | 0.264% | 1.43% | 2.81 | 23.6 |
+| Dip-C 17 | opposite-strand masking | 1,488,008 (71.40%) | 0.270% | 1.48% | 2.75 | 23.6 |
+| LiMCA 17 | no masking | 1,444,448 (69.31%) | 0.290% | 7.50% | 2.39 | 20.6 |
+| LiMCA 17 | brain masking | 1,431,557 (68.69%) | 0.304% | 12.02% | 2.22 | 22.5 |
+| LiMCA 17 | opposite-strand masking | 1,431,753 (68.70%) | 0.303% | 8.97% | 2.33 | 20.6 |
+| LiMCA 50 | no masking | 1,536,832 (73.75%) | 0.230% | 0.81% | 3.15 | 23.6 |
+| LiMCA 50 | brain masking | 1,510,248 (72.47%) | 0.241% | 1.00% | 3.17 | 23.6 |
+| LiMCA 50 | opposite-strand masking | 1,510,514 (72.48%) | 0.235% | 1.06% | 3.13 | 23.6 |
+| LiMCA 100 | no masking | 1,629,858 (78.21%) | 0.198% | 0.41% | 3.54 | 23.6 |
+| LiMCA 100 | brain masking | 1,592,258 (76.41%) | 0.207% | 0.50% | 3.38 | 23.6 |
+| LiMCA 100 | opposite-strand masking | 1,592,323 (76.41%) | 0.209% | 0.49% | 3.46 | 23.6 |
+| LiMCA 220 | no masking | 1,768,475 (84.86%) | 0.177% | 0.33% | 3.74 | 25.6 |
+| LiMCA 220 | brain masking | 1,725,385 (82.79%) | 0.180% | 0.34% | 3.81 | 25.6 |
+| LiMCA 220 | opposite-strand masking | 1,725,767 (82.81%) | 0.184% | 0.36% | 3.67 | 24.1 |
+
+**Each pipeline step, Dip-C 17** (switch error / Hamming error)
+
+| Step | no masking | brain masking | opposite-strand masking | October run (full Hi-C BAM, no filter) |
+|---|---|---|---|---|
+| SHAPEIT5 | 0.395% / 44.66% | 0.395% / 44.66% | 0.395% / 44.66% | 0.395% / 44.66% |
+| + RefLinker | 0.519% / 2.07% | 0.532% / 2.45% | 0.532% / 2.48% | 1.056% / 6.98% |
+| + refiner | 0.435% / 1.43% | 0.438% / 1.68% | 0.441% / 1.75% | 0.479% / 3.66% |
+| + HapCUT2 | 0.389% / 1.42% | 0.391% / 1.67% | 0.395% / 1.74% | 0.433% / 3.64% |
+| pruned < 0 | 0.356% / 1.37% | 0.362% / 1.62% | 0.366% / 1.69% | 0.407% / 3.58% |
+| pruned < 2 | 0.257% / 1.20% | 0.264% / 1.43% | 0.270% / 1.48% | 0.337% / 3.35% |
+
+
+**Contact labelling, pruning < 0** (labelled = by the cell's own reads; accuracy only over labelled ends/contacts, vs truth labels)
+
+| Dataset | Variant | Ends labelled (of all ends) | Contacts with >= 1 end labelled | Contacts with both ends labelled | Ends correct (of labelled) | Contacts correct (of both-labelled) |
+|---|---|---|---|---|---|---|
+| Dip-C 17 | no masking | 11,171,102 (9.43%) | 10,566,571 (17.84%) | 604,531 (1.02%) | 11,031,980 (98.75%) | 598,369 (98.98%) |
+| Dip-C 17 | masked labelling only | 9,504,414 (8.02%) | 9,065,758 (15.31%) | 438,656 (0.74%) | 9,382,369 (98.72%) | 433,785 (98.89%) |
+| Dip-C 17 | brain masking (phasing + labelling) | 9,500,606 (8.02%) | 9,062,439 (15.30%) | 438,167 (0.74%) | 9,356,891 (98.49%) | 432,667 (98.74%) |
+| Dip-C 17 | opposite-strand masked phasing | 11,167,803 (9.43%) | 10,563,906 (17.83%) | 603,897 (1.02%) | 10,995,387 (98.46%) | 596,184 (98.72%) |
+| LiMCA 17 | no masking | 66,316,961 (6.16%) | 63,581,791 (11.81%) | 2,735,170 (0.51%) | 61,417,634 (92.61%) | 2,500,498 (91.42%) |
+| LiMCA 17 | masked labelling only | 55,895,843 (5.19%) | 53,938,802 (10.02%) | 1,957,041 (0.36%) | 51,771,216 (92.62%) | 1,789,427 (91.44%) |
+| LiMCA 17 | brain masking (phasing + labelling) | 55,414,776 (5.15%) | 53,485,226 (9.93%) | 1,929,550 (0.36%) | 49,295,469 (88.96%) | 1,661,558 (86.11%) |
+| LiMCA 17 | opposite-strand masked phasing | 65,694,827 (6.10%) | 63,002,926 (11.70%) | 2,691,901 (0.50%) | 60,077,435 (91.45%) | 2,413,102 (89.64%) |
+| LiMCA 50 | no masking | 67,774,571 (6.29%) | 64,934,312 (12.06%) | 2,840,259 (0.53%) | 67,167,092 (99.10%) | 2,811,158 (98.98%) |
+| LiMCA 50 | masked labelling only | 57,105,981 (5.30%) | 55,075,098 (10.23%) | 2,030,883 (0.38%) | 56,587,625 (99.09%) | 2,009,844 (98.96%) |
+| LiMCA 50 | brain masking (phasing + labelling) | 57,081,649 (5.30%) | 55,052,475 (10.22%) | 2,029,174 (0.38%) | 56,461,507 (98.91%) | 2,003,410 (98.73%) |
+| LiMCA 50 | opposite-strand masked phasing | 67,746,147 (6.29%) | 64,908,534 (12.05%) | 2,837,613 (0.53%) | 66,982,758 (98.87%) | 2,800,347 (98.69%) |
+| LiMCA 100 | no masking | 67,806,143 (6.30%) | 64,962,895 (12.06%) | 2,843,248 (0.53%) | 67,468,176 (99.50%) | 2,827,566 (99.45%) |
+| LiMCA 100 | masked labelling only | 57,131,639 (5.30%) | 55,098,757 (10.23%) | 2,032,882 (0.38%) | 56,839,564 (99.49%) | 2,021,212 (99.43%) |
+| LiMCA 100 | brain masking (phasing + labelling) | 57,125,127 (5.30%) | 55,092,804 (10.23%) | 2,032,323 (0.38%) | 56,776,432 (99.39%) | 2,019,054 (99.35%) |
+| LiMCA 100 | opposite-strand masked phasing | 67,795,812 (6.29%) | 64,953,217 (12.06%) | 2,842,595 (0.53%) | 67,400,476 (99.42%) | 2,824,498 (99.36%) |
+| LiMCA 220 | no masking | 67,836,712 (6.30%) | 64,988,825 (12.07%) | 2,847,887 (0.53%) | 67,581,968 (99.62%) | 2,835,829 (99.58%) |
+| LiMCA 220 | masked labelling only | 57,156,895 (5.31%) | 55,120,965 (10.24%) | 2,035,930 (0.38%) | 56,933,739 (99.61%) | 2,026,803 (99.55%) |
+| LiMCA 220 | brain masking (phasing + labelling) | 57,147,167 (5.31%) | 55,112,237 (10.23%) | 2,034,930 (0.38%) | 56,911,346 (99.59%) | 2,025,854 (99.55%) |
+| LiMCA 220 | opposite-strand masked phasing | 67,819,514 (6.30%) | 64,973,403 (12.07%) | 2,846,111 (0.53%) | 67,545,597 (99.60%) | 2,833,654 (99.56%) |
+
+**Contact labelling, pruning < 2** (labelled = by the cell's own reads; accuracy only over labelled ends/contacts, vs truth labels)
+
+| Dataset | Variant | Ends labelled (of all ends) | Contacts with >= 1 end labelled | Contacts with both ends labelled | Ends correct (of labelled) | Contacts correct (of both-labelled) |
+|---|---|---|---|---|---|---|
+| Dip-C 17 | no masking | 8,357,001 (7.05%) | 7,768,125 (13.11%) | 588,876 (0.99%) | 8,269,988 (98.96%) | 583,108 (99.02%) |
+| Dip-C 17 | masked labelling only | 7,175,818 (6.06%) | 6,748,259 (11.39%) | 427,559 (0.72%) | 7,096,988 (98.90%) | 423,024 (98.94%) |
+| Dip-C 17 | brain masking (phasing + labelling) | 7,069,634 (5.97%) | 6,644,230 (11.22%) | 425,404 (0.72%) | 6,977,453 (98.70%) | 420,301 (98.80%) |
+| Dip-C 17 | opposite-strand masked phasing | 8,210,258 (6.93%) | 7,645,153 (12.91%) | 565,105 (0.95%) | 8,105,116 (98.72%) | 558,626 (98.85%) |
+| LiMCA 17 | no masking | 46,911,767 (4.36%) | 45,233,565 (8.40%) | 1,678,202 (0.31%) | 43,589,284 (92.92%) | 1,545,406 (92.09%) |
+| LiMCA 17 | masked labelling only | 39,825,043 (3.70%) | 38,607,534 (7.17%) | 1,217,509 (0.23%) | 37,003,069 (92.91%) | 1,121,069 (92.08%) |
+| LiMCA 17 | brain masking (phasing + labelling) | 39,378,053 (3.66%) | 38,183,984 (7.09%) | 1,194,069 (0.22%) | 34,974,251 (88.82%) | 1,029,860 (86.25%) |
+| LiMCA 17 | opposite-strand masked phasing | 46,345,115 (4.30%) | 44,712,059 (8.30%) | 1,633,056 (0.30%) | 42,488,735 (91.68%) | 1,474,059 (90.26%) |
+| LiMCA 50 | no masking | 51,140,983 (4.75%) | 49,084,670 (9.11%) | 2,056,313 (0.38%) | 50,775,972 (99.29%) | 2,040,040 (99.21%) |
+| LiMCA 50 | masked labelling only | 43,326,854 (4.02%) | 41,843,661 (7.77%) | 1,483,193 (0.28%) | 43,009,531 (99.27%) | 1,471,092 (99.18%) |
+| LiMCA 50 | brain masking (phasing + labelling) | 42,417,797 (3.94%) | 40,972,891 (7.61%) | 1,444,906 (0.27%) | 42,040,324 (99.11%) | 1,430,298 (98.99%) |
+| LiMCA 50 | opposite-strand masked phasing | 49,973,500 (4.64%) | 48,006,177 (8.91%) | 1,967,323 (0.37%) | 49,504,843 (99.06%) | 1,946,750 (98.95%) |
+| LiMCA 100 | no masking | 55,241,734 (5.13%) | 52,847,513 (9.81%) | 2,394,221 (0.44%) | 55,037,319 (99.63%) | 2,383,487 (99.55%) |
+| LiMCA 100 | masked labelling only | 46,726,099 (4.34%) | 45,006,381 (8.36%) | 1,719,718 (0.32%) | 46,544,474 (99.61%) | 1,711,516 (99.52%) |
+| LiMCA 100 | brain masking (phasing + labelling) | 45,487,446 (4.22%) | 43,808,398 (8.14%) | 1,679,048 (0.31%) | 45,278,389 (99.54%) | 1,670,144 (99.47%) |
+| LiMCA 100 | opposite-strand masked phasing | 53,637,396 (4.98%) | 51,355,100 (9.54%) | 2,282,296 (0.42%) | 53,404,992 (99.57%) | 2,270,922 (99.50%) |
+| LiMCA 220 | no masking | 61,041,148 (5.67%) | 58,225,172 (10.81%) | 2,815,976 (0.52%) | 60,860,087 (99.70%) | 2,804,425 (99.59%) |
+| LiMCA 220 | masked labelling only | 51,525,979 (4.78%) | 49,512,771 (9.19%) | 2,013,208 (0.37%) | 51,364,220 (99.69%) | 2,004,443 (99.56%) |
+| LiMCA 220 | brain masking (phasing + labelling) | 50,228,573 (4.66%) | 48,223,145 (8.96%) | 2,005,428 (0.37%) | 50,066,067 (99.68%) | 1,996,785 (99.57%) |
+| LiMCA 220 | opposite-strand masked phasing | 59,367,874 (5.51%) | 56,630,273 (10.52%) | 2,737,601 (0.51%) | 59,183,205 (99.69%) | 2,726,407 (99.59%) |
+
+- In the contact tables, "ends correct" compares each labelled end with its label from the truth phasing and unmasked reads.
+  The opposite-strand rows use masked phasing with unmasked labelling.
+
+**Side finding: homozygous sites in RefLinker's input.**
+- The unmasked runs from October (full Hi-C BAMs) were clearly worse than the "no masking" runs above. Examples:
+  - Dip-C 17, RefLinker stage: 6.98% vs 2.07% Hamming.
+  - Final, pruning < 0: 3.58% vs 1.37%.
+- Re-running RefLinker shows that it is deterministic (an identical rerun gives identical results) and that the new
+  alignments are not the cause (the November full BAM gives 6.90%).
+- The difference is the read filter. The SHAPEIT5 seed VCF given to RefLinker also contains homozygous-alt sites
+  (chr21: 20,336 of 49,835), and RefLinker builds read links at them too. They carry no phase information.
+- With the full BAM, chr21 has 1,042,457 extra (read, site) links, and 1,034,232 of them are at homozygous sites.
+  Our filter (het SNPs only) dropped most of these reads.
+- **Confirmed (chr21+22, RefLinker stage, switch / Hamming error):**
+
+| Hi-C input | Seed given to RefLinker | Dip-C 17 | LiMCA 17 |
+|---|---|---|---|
+| full BAM (October alignments) | het + homozygous sites | 1.145% / 10.25% | 0.898% / 34.98% |
+| full BAM (November alignments) | het + homozygous sites | 1.167% / 9.27% | 0.913% / 41.24% |
+| reads with a het SNP letter only | het + homozygous sites | 0.658% / 3.59% | 0.597% / 15.17% |
+| full BAM (November alignments) | **het sites only** | **0.548% / 2.37%** | **0.530% / 18.68%** |
+
+  With two chromosomes, Hamming moves in whole-block steps and is noisy; switch error is the steadier measure.
+- **Consequences.**
+  - The fix is to give RefLinker a seed with only het sites. The chr1–22 confirmation run is queued.
+  - Earlier results that used full BAMs (sections 4.1–4.5, figures 2–4, the NA12878 pipeline-phased contact files)
+    understate what the pipeline can do.
+  - The brain RefLinker step also receives a seed with homozygous sites (donor-1 chr10: 70,325 of 164,940), so it gets
+    the same fix before brain phasing.
+  - The masking conclusions above are unaffected: all compared variants share the same seed and read filter.
+
 ## 5. Practical notes
 - **RefLinker** needed three memory-safety patches to run on sparse single-cell Hi-C (hard-clipped reads; chromosomes with few linked SNPs). They are included in our build.
 - **Transfer to brain data:**
@@ -339,11 +516,11 @@ Agreement on contact ends labelled in both files (same cell, same contact):
 
 ## 6. Next steps (for discussion)
 1. Final pipeline: SHAPEIT5 → RefLinker (default) → hybrid → HapCUT2 **on WGS reads**, keeping unlinked SNPs (4.3), with
-   confidence refinement (4.4) and pruning. The pruning level is still to be decided with the haplotype users. A second,
-   independent phaser for cross-checking is under discussion.
-2. Brain donors: the donor-1 pilot (100 snM3C-seq cells; bisulfite-aware reads and masking) is done, and is reported
-   separately. Next: all snM3C cells of the three donors (download running), and the donors' WGS reads for HapCUT2
-   (no longer at the original Salk location; asking the authors).
+   confidence refinement (4.4) and pruning (< 0 planned for brain). The second, independent phaser was dropped.
+2. Brain donors: all available snM3C cells of the three donors are downloaded and processed (bisulfite-aware reads,
+   masking as in 4.6). Still needed: the donors' WGS reads for HapCUT2.
+3. Give RefLinker a seed with only het sites (4.6). The chr1–22 check is queued; then re-run the downstream steps and
+   refresh figures 2–4 and the NA12878 pipeline-phased contact files.
 
 ¹ *The two datasets differ in depth, read length, lab and cell clone, so they are independent reference points and are not compared with each other.*
 
