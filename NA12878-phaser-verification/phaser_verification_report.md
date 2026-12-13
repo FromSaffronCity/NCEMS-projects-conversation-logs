@@ -44,8 +44,8 @@ Proposed pipeline: **SHAPEIT5 → RefLinker (default) → hybrid → HapCUT2**.
     rises by 0.03–0.25 points from 50 cells up (4.1 points at 17 LiMCA cells), and switch error by ≤ 0.015 points.
     About 16% fewer contact ends get a label, at the same accuracy (LiMCA 220: 99.62% vs 99.59%).
 14. **RefLinker should get only het sites** (4.6). Homozygous sites in its seed VCF add uninformative read links and
-    roughly double its errors. With a het-only seed, the RefLinker-stage switch error falls from 1.17% to 0.55%
-    (Dip-C 17, chr21+22). Earlier sections used the old input, so they understate the pipeline.
+    roughly double its errors. With a het-only seed, RefLinker's switch / Hamming error falls from 1.06% / 6.90% to
+    0.40% / 1.26% (Dip-C 17, chr1–22). Earlier sections used the old input, so they understate the pipeline.
 
 ## 2. How the results are scored
 All metrics compare a phasing with the truth, allowing one global swap of the two haplotypes. Only het SNPs present in both the phasing and the truth are scored. Each chromosome counts as one block.
@@ -498,8 +498,19 @@ On the 245 NA12878 runs, this hid 99,649,767 of 587,868,461 SNP letters (17.0%; 
 | full BAM (November alignments) | **het sites only** | **0.548% / 2.37%** | **0.530% / 18.68%** |
 
   With two chromosomes, Hamming moves in whole-block steps and is noisy; switch error is the steadier measure.
+- **Confirmed on chr1–22** (`results/bisulfite_mask/reflinker_hetseed.tsv`; RefLinker stage only, before refiner/HapCUT2):
+
+| Hi-C input | Seed given to RefLinker | Dip-C 17: switch / Hamming / N50 | LiMCA 17: switch / Hamming / N50 |
+|---|---|---|---|
+| full BAM | het + homozygous sites | 1.062% / 6.90% / 0.41 Mb | 0.872% / 19.58% / 0.52 Mb |
+| reads with a het SNP letter only | het + homozygous sites | 0.519% / 2.07% / 0.99 Mb | 0.490% / 8.24% / 1.12 Mb |
+| full BAM | **het sites only** | **0.400% / 1.26% / 1.28 Mb** | **0.415% / 7.01% / 1.33 Mb** |
+| reads with a het SNP letter only | het sites only | 0.399% / 1.26% / 1.29 Mb | 0.415% / 5.64% / 1.32 Mb |
+
+  With a het-only seed, the read filter no longer matters, and RefLinker alone is already about as good as the
+  earlier full pipeline (Dip-C 17 final p0 with the old input: 3.58% Hamming).
 - **Consequences.**
-  - The fix is to give RefLinker a seed with only het sites. The chr1–22 confirmation run is queued.
+  - The fix is to give RefLinker a seed with only het sites.
   - Earlier results that used full BAMs (sections 4.1–4.5, figures 2–4, the NA12878 pipeline-phased contact files)
     understate what the pipeline can do.
   - The brain RefLinker step also receives a seed with homozygous sites (donor-1 chr10: 70,325 of 164,940), so it gets
@@ -519,7 +530,7 @@ On the 245 NA12878 runs, this hid 99,649,767 of 587,868,461 SNP letters (17.0%; 
    confidence refinement (4.4) and pruning (< 0 planned for brain). The second, independent phaser was dropped.
 2. Brain donors: all available snM3C cells of the three donors are downloaded and processed (bisulfite-aware reads,
    masking as in 4.6). Still needed: the donors' WGS reads for HapCUT2.
-3. Give RefLinker a seed with only het sites (4.6). The chr1–22 check is queued; then re-run the downstream steps and
+3. Give RefLinker a seed with only het sites (4.6; confirmed on chr1–22). Then re-run the downstream steps and
    refresh figures 2–4 and the NA12878 pipeline-phased contact files.
 
 ¹ *The two datasets differ in depth, read length, lab and cell clone, so they are independent reference points and are not compared with each other.*
