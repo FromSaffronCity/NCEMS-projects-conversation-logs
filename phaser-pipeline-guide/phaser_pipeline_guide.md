@@ -83,7 +83,13 @@ fragment ("molecule") appears as 2–6 unconnected lines in the BAM. For each ce
    | `GA` | A | G/T | change to G |
    | any | ref or alt letter | other SNPs | keep |
 
-4. **Keep only informative pieces** (pieces with at least one readable het SNP) and write them twice:
+   - In forward-strand letters (as in the BAM and VCF), `XG:CT` = DNA copied from the forward strand, `XG:GA` = from the
+     reverse strand. The masked A at a G/A SNP is a T when read on the reverse strand itself.
+   - Checked on a donor-1 cell (2026-12-14, 300,000 records): `XG:CT` reads show 91.3% of reference C's as T but only
+     0.13% of reference G's as A; `XG:GA` reads the reverse (91.4% of G's as A, 0.10% of C's as T). Every record has `XG`.
+     So the tag marks the converted strand exactly as the table assumes.
+4. **Keep only informative pieces** (pieces with at least one readable het SNP; always applied, with or without bisulfite
+   masking, e.g. also for ordinary Hi-C) and write them twice:
    - `rl.bam` for RefLinker: all pieces of a molecule share one read name, which is how RefLinker links them.
    - `hc.bam` for HapCUT2: the pieces of a molecule on one chromosome are chained into ordinary read pairs.
 
@@ -96,40 +102,57 @@ links. It starts from SHAPEIT5's phase and uses the population phase as a weak p
 
 **Commands** (`slurm/06_reflinker.sbatch`, README default settings):
 ```
+bcftools view -g het shapeit5/chrN.bcf -Ob -o seed_het_chrN.bcf --write-index      # het sites only (2026-12-14)
+bcftools view seed_het_chrN.bcf -Oz -o seed_chrN.vcf.gz --write-index=tbi
 linker extract -v seed_chrN.vcf.gz -i ID.rl.bam -n ID -e hic -c chrN
 linker pop -v seed_chrN.vcf.gz -g output/graph_variant_ID_hic_chrN.dat -c chrN -n ID -e -10.0 -w 2000 -p 0.999
 ```
-- `seed_chrN.vcf.gz` = SHAPEIT5 output.
-- `-e hic` = Hi-C read mode (MAPQ > 20, base quality ≥ 20).
+- `seed_chrN.vcf.gz` = SHAPEIT5 output, **heterozygous sites only**.
+  - SHAPEIT5 also outputs the homozygous-alt sites (1|1) it was given.
+  - RefLinker does not check genotypes: it reads every site as heterozygous, so a 1|1 site is treated as 1|0.
+  - Reads from both parents show the alt letter at such a site, which glues the two parents' reads together.
+  - Removing these sites roughly halved RefLinker's errors on NA12878 (Dip-C 17 cells, RefLinker step: switch / Hamming
+    1.06% / 6.90% → 0.40% / 1.26%).
+- `-e hic` = Hi-C read mode: skips reads flagged as duplicates, needs MAPQ > 20 and base quality ≥ 20; reads are linked
+  by the last `/`-separated field of the read name.
 - The contig order of the BAM and VCF headers must match; the job checks this.
 
 **Output:** `output/pop_hap_solution_ID_chrN.dat`, one line per linked SNP:
 `index, position (0-based), ref, alt, RefLinker hap, SHAPEIT5 hap, deltaE, switchE`.
-- **switchE** ("switch energy") = how much worse the fit to the Hi-C links would get if the copies were swapped right
-  after this SNP. High means strong Hi-C support; low or negative means weak or conflicting support. On NA12878, SNPs with
+- **switchE** ("switch energy") = how much worse the fit would get if **this one SNP alone** were put on the other copy
+  (RefLinker's final pass flips single SNPs: `mc_solver.cpp`, `block_flip_recursive_var_range` with range 1). It adds up
+  the SNP's Hi-C links plus a small SHAPEIT5 term (< 2) with the next SNP. So switchE ≥ 2 requires net agreeing Hi-C links;
+  values just under 2 mean SHAPEIT5 agreement only. High = strong Hi-C support; low or negative = weak or conflicting.
+  (Corrected 2026-12-14; earlier text said "swapped right after this SNP".) On NA12878, SNPs with
   switchE < 0 were on the wrong copy 16–18% of the time, vs 2.0–7.5% for the others.
 - `deltaE` is always 0 in this mode and is not used.
 - `python/apply_reflinker.py` turns this into `chrN.seed.bcf` (SHAPEIT5 phase) and `chrN.reflinker.bcf` (RefLinker phase)
   on the linked SNPs, called the **scaffold**. Donor 1 with 2,370 cells: 97.6% of SNPs.
 
-## Step 3b. HapCUT2: read-based phasing (in parallel with 3a)
-*(Brain runs to date. To be replaced by HapCUT2 on the donor's WGS reads, without `--hic 1`; see the change note at the top.)*
+## Step 3b. HapCUT2: read-based phasing on WGS reads (in parallel with 3a)
+*(Updated 2026-12-14. The final pipeline runs HapCUT2 on the donor's bulk WGS reads, never on Hi-C reads: on NA12878,
+Hi-C-mode HapCUT2 raised the LiMCA 220 Hamming error from 0.6% to 4.2%. The brain runs so far used `--hic 1` on snM3C
+reads, `slurm/07_hapcut2.sbatch`; they will be redone with WGS reads.)*
 
 **What it does:** phases SNPs directly from reads that cover several SNPs. Blocks are short, but the phase inside them
 is reliable.
 
-**Commands** (`slurm/07_hapcut2.sbatch`):
+**Commands** (as on NA12878, `phaser-verification/scripts/slurm/14_hapcut2.sbatch`; WGS BAM with duplicates marked by
+`samtools fixmate -m` + `markdup`):
 ```
-extractHAIRS --hic 1 --bam ID.hc.bam --VCF chrN.het.vcf --region chrN --out chrN.frag
-HAPCUT2 --hic 1 --fragments chrN.frag --VCF chrN.het.vcf --output chrN.hap --outvcf 1
+bcftools view -r chrN -g het target.vcf.gz -Ov -o chrN.het.vcf          # unphased het SNPs, plain VCF
+extractHAIRS --bam donor_wgs.bam --VCF chrN.het.vcf --region chrN --out chrN.frag
+HAPCUT2 --fragments chrN.frag --VCF chrN.het.vcf --output chrN.hap --outvcf 1
 ```
-- `chrN.het.vcf` = the SHAPEIT5 het SNPs with the phase removed (`0/1`).
-- `--hic 1` = Hi-C mode (read pairs up to 40 Mb apart).
+- The same VCF goes to both tools (the HapCUT2 README requires this). Default settings suit Illumina WGS
+  (MAPQ ≥ 20, base quality ≥ 13, read pairs up to 1 kb apart); extractHAIRS skips duplicate, secondary, supplementary
+  and QC-failed reads.
 
-**Output:** `chrN.hap` (blocks; per SNP: copy-A letter, pruned flag, **quality** = column 11, a phred score 0–100) and
-`chrN.hap.phased.VCF`.
-- **Phred score:** Q = −10·log10(chance the phase is wrong). Q 30 means 1 in 1,000, i.e. 99.9% sure.
-- Donor 1 with 2,370 cells: 1.59 M SNPs phased, 1.37 M with quality ≥ 30.
+**Output:** `chrN.hap` (blocks; per SNP: copy-A letter, pruned flag, column 10 switch quality, column 11 **mismatch
+quality**, a phred score 0–100) and `chrN.hap.phased.VCF`.
+- **Phred score:** Q = −10·log10(chance the SNP's phase is wrong relative to its block). Q 30 means 1 in 1,000.
+- Column 10 (switch quality) is only filled with `--error_analysis_mode 1`; we do not use it yet (see the 2026-12-14
+  review, `tool_review_2026-12-14.md`).
 
 ## Step 4. Hybrid refiner (our script, `python/combine_confidence.py`)
 **Why:** RefLinker gets the orientation of long stretches right, but leaves tiny wrong "islands" (median 2 SNPs).
@@ -185,7 +208,7 @@ HapCUT2 copy A   alt ref ref alt     -> disagrees at 3/4 -> flip block -> ref al
 **Why:** some SNPs have no confident support from any tool. It is better to leave them unphased than to keep a guess.
 
 **Rule:** keep a SNP only if
-- it is a RefLinker scaffold SNP with **switchE ≥ 0**, or
+- it is a RefLinker scaffold SNP with **switchE ≥ 2**, or
 - HapCUT2 phased it with **quality ≥ 30**.
 
 Everything else is removed from the output (unphased). A pruned SNP does not cut an error-free stretch; stretches are
@@ -196,14 +219,17 @@ simply measured over the remaining SNPs.
 | SNP | on scaffold? | switchE | HapCUT2 quality | kept? |
 |---|---|---|---|---|
 | 1 | yes | 12.0 | – | yes (Hi-C support) |
-| 2 | yes | −3.5 | 45 | yes (HapCUT2 confident) |
-| 3 | yes | −3.5 | 12 | **no** |
+| 2 | yes | 1.5 | 45 | yes (HapCUT2 confident) |
+| 3 | yes | 1.5 | 12 | **no** (switchE < 2) |
 | 4 | no (no Hi-C link) | – | – | **no** |
 | 5 | no | – | 100 | yes |
 
 **Cut-off history:**
 - switchE < 2 was used in the first runs. With sparse data (100 cells) it removed 61% of SNPs for no gain.
-- **switchE < 0 is used from 2026-11-06.** switch energies grow with the amount of Hi-C data, so the cut-off should be
+- switchE < 0 was used from 2026-11-06 to 2026-12-13.
+- **switchE < 2 is used from 2026-12-14** (decision after the NA12878 bisulfite-masking test). It keeps fewer SNPs but has
+  lower Hamming and switch error and longer error-free segments. The brain runs use all ~45,000–48,000 cells per donor,
+  far more than the 100-cell pilot. switch energies grow with the amount of Hi-C data, so the cut-off should be
   re-checked when the depth changes.
 
 **Outputs** (`data/final/<ID>/`):
@@ -239,11 +265,12 @@ simply measured over the remaining SNPs.
 |---|---|---|
 | SHAPEIT5 | panel / maps | 1000G 30x (3,202), b38 maps, defaults |
 | Read prep | duplicates / masking | identical molecules once; bisulfite rules above |
+| RefLinker | seed | SHAPEIT5 het sites only (`bcftools view -g het`) |
 | RefLinker | `pop` | `-e -10.0 -w 2000 -p 0.999` (README defaults) |
-| HapCUT2 | mode | `--hic 1` (extractHAIRS and HAPCUT2) |
+| HapCUT2 | reads / mode | donor WGS reads, default settings (no `--hic`) |
 | Hybrid | window / voters | W = 101 SNPs; voters with switchE ≥ 0 |
 | Combiner | HapCUT2 SNPs used | quality ≥ 30; blocks with ≥ 2 SNPs; ties skipped |
-| Pruner | keep if | switchE ≥ 0 or HapCUT2 quality ≥ 30 |
+| Pruner | keep if | switchE ≥ 2 or HapCUT2 quality ≥ 30 (since 2026-12-14; was ≥ 0) |
 | Cells | per donor | ~5,000 random cells; ≥ 4,500 must be processed |
 
 ## Where this was tested
