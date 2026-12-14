@@ -9,11 +9,12 @@ The masking rule (the same rule as in brain processing):
 - On reverse-strand pieces, an A at a G/A SNP is ignored.
 - Masking applies only to the Hi-C reads given to RefLinker (and, in the contact figures, to the reads used for labelling).
 
-Variants:
-- **no masking**: same reads and same filter, nothing ignored.
-- **brain masking**: the rule above.
-- **opposite-strand masking** (control): the same amount of letters hidden, but on the other strand.
-- **masked labelling only**: unmasked phasing, but contacts are labelled from masked reads.
+Variants (2026-12-14: the control variants were removed from the figures to keep them simple; their numbers stay in the report):
+- **no masking**: the same reads and the same filter, nothing ignored.
+- **with bisulfite masking**: the rule above, for both phasing (RefLinker input) and contact labelling.
+
+Every point or bar is labelled with its value. Both variants gave RefLinker het + homozygous seed sites (before the
+2026-12-14 fix), so absolute numbers are worse than the current pipeline; the masking comparison is unaffected.
 
 | File | Content |
 |---|---|
